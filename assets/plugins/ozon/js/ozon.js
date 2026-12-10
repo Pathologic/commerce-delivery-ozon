@@ -1,12 +1,14 @@
 class OzonPvzMap {
     /**
      * @param {string} containerId - ID HTML-элемента для карты
-     * @param {string} cityName - Название города для начального центрирования
+     * @param {string} center - координаты центра карты
+     * @param {Function} [onError] - Колбэк для вывода ошибок (по умолчанию alert)
      */
-    constructor(containerId, cityName) {
+    constructor(containerId, center, onError) {
         this.containerId = containerId;
-        this.cityName = cityName;
+        this.center = center || [55.76, 37.64];
         this.sidebarSelector = null;
+        this.onError = onError || ((msg) => alert(msg));
         this.map = null;
         this.clusterer = null;
         this.prevBounds = null; // { current, prev }
@@ -27,7 +29,7 @@ class OzonPvzMap {
     init() {
         ymaps.ready(() => {
             this.map = new ymaps.Map(this.containerId, {
-                center: [55.76, 37.64],
+                center: this.center,
                 zoom: 10,
             });
             this.map.controls.add('searchControl');
@@ -76,26 +78,16 @@ class OzonPvzMap {
                 }
             }
 
-            // Геокодируем город
-            ymaps.geocode(this.cityName, { results: 1 }).then((res) => {
-                const geoObject = res.geoObjects.get(0);
-                if (!geoObject) {
-                    console.error('Город не найден');
-                    return;
+            this.map.events.add('boundschange', this.onBoundsChange.bind(this));
+
+            // Немедленная загрузка для стартовой области
+            setTimeout(() => {
+                const bounds = this.getRequestBounds();
+                if (bounds) {
+                    this.pendingBounds = bounds;
+                    this.loadPendingBounds();
                 }
-                this.map.setCenter(geoObject.geometry.getCoordinates(), 12);
-
-                this.map.events.add('boundschange', this.onBoundsChange.bind(this));
-
-                // Немедленная загрузка для стартовой области
-                setTimeout(() => {
-                    const bounds = this.getRequestBounds();
-                    if (bounds) {
-                        this.pendingBounds = bounds;
-                        this.loadPendingBounds();
-                    }
-                }, 300);
-            });
+            }, 300);
         });
     }
 
@@ -365,7 +357,7 @@ class OzonPvzMap {
                 const phoneMask = /^\+7\(\d{3}\)\d{3}-\d{2}-\d{2}$/;
                 console.log(phoneMask.test(phone));
                 if (!phone || !phoneMask.test(phone)) {
-                    alert('Введите номер телефона!');
+                    this.onError('Введите номер телефона!');
                     btn.disabled = false;
                     btn.textContent = 'Заберу здесь';
                     return;
@@ -397,13 +389,13 @@ class OzonPvzMap {
                         document.dispatchEvent(event);
                         this.sidebar.style.display = 'none';
                     } else {
-                        alert('Не удалось выбрать ПВЗ. Попробуйте позже.');
+                        this.onError('Не удалось выбрать ПВЗ. Попробуйте позже.');
                         btn.disabled = false;
                         btn.textContent = 'Заберу здесь';
                     }
                 } catch (err) {
                     console.error('Ошибка при выборе ПВЗ:', err);
-                    alert('Произошла ошибка. Попробуйте ещё раз.');
+                    this.onError('Произошла ошибка. Попробуйте ещё раз.');
                     btn.disabled = false;
                     btn.textContent = 'Заберу здесь';
                 }
